@@ -1,22 +1,266 @@
 <!doctype html>
 <html lang="es">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>La Bici Matera - Delivery &amp; Logística</title>
-    <meta name="description" content="App de venta ambulante, pedidos online, seguimiento GPS en vivo y optimización de rutas de entrega para tortas fritas, mates y delicias artesanales." />
-    <meta property="og:title" content="La Bici Matera - Delivery &amp; Logística" />
-    <meta property="og:description" content="App de venta ambulante, pedidos online, seguimiento GPS en vivo y optimización de rutas de entrega para tortas fritas, mates y delicias artesanales." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-    <script type="module" crossorigin src="./app.js?v=utf8fix1"></script>
-    <link rel="stylesheet" crossorigin href="./app.css?v=utf8fix1">
-  </head>
-  <body class="bg-[#f6f2ea] text-[#3c2a21] antialiased selection:bg-[#c4683c]/20 selection:text-[#5e2d16]">
-    <div id="root"></div>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Bicimatera - Pedidos</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #faf7f2; color: #222; }
+  header { background: #7a4a1e; color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; }
+  header h1 { font-size: 18px; margin: 0; }
+  #carritoBtn { background: #fff; color: #7a4a1e; border: 0; border-radius: 20px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+  nav { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px; background: #fff; border-bottom: 1px solid #eee; }
+  nav button { flex: 0 0 auto; border: 1px solid #d9c7ae; background: #fff; color: #7a4a1e; border-radius: 20px; padding: 7px 14px; cursor: pointer; }
+  nav button.activa { background: #7a4a1e; color: #fff; }
+  main { padding: 12px 16px 100px; }
+  .grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .producto { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.08); display: flex; flex-direction: column; }
+  .producto img { width: 100%; height: 120px; object-fit: cover; background: #eee; }
+  .producto .info { padding: 10px; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .producto .nombre { font-weight: 600; font-size: 14px; }
+  .producto .precio { color: #7a4a1e; font-weight: 700; }
+  .producto button { margin-top: auto; background: #7a4a1e; color: #fff; border: 0; border-radius: 8px; padding: 8px; cursor: pointer; }
+  .barra-final { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #eee; padding: 12px 16px; display: none; justify-content: space-between; align-items: center; }
+  .barra-final.visible { display: flex; }
+  .barra-final button { background: #7a4a1e; color: #fff; border: 0; border-radius: 10px; padding: 12px 18px; font-weight: 700; cursor: pointer; }
+  .panel { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: none; align-items: flex-end; justify-content: center; z-index: 10; }
+  .panel.visible { display: flex; }
+  .hoja { background: #fff; width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 18px; }
+  .hoja h2 { margin: 0 0 12px; font-size: 18px; }
+  .fila { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f0f0f0; gap: 8px; }
+  .fila small { color: #777; }
+  .cant { display: flex; align-items: center; gap: 6px; }
+  .cant button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid #d9c7ae; background: #fff; cursor: pointer; }
+  label { display: block; font-size: 13px; color: #555; margin-top: 10px; }
+  input, select, textarea { width: 100%; padding: 10px; border: 1px solid #d9c7ae; border-radius: 8px; font-size: 15px; margin-top: 4px; }
+  .total { font-size: 18px; font-weight: 700; text-align: right; margin: 14px 0; }
+  .enviar { width: 100%; background: #7a4a1e; color: #fff; border: 0; border-radius: 10px; padding: 14px; font-size: 16px; font-weight: 700; cursor: pointer; }
+  .enviar:disabled { opacity: .5; }
+  .cerrar { background: none; border: 0; color: #7a4a1e; margin-top: 10px; cursor: pointer; width: 100%; }
+  .aviso { margin-top: 10px; font-size: 14px; }
+  .aviso.error { color: #b00020; }
+  .aviso.ok { color: #1e7b34; }
+</style>
+</head>
+<body>
+<header>
+  <h1>La Bicimatera</h1>
+  <button id="carritoBtn">Carrito (0)</button>
+</header>
+<nav id="categorias"></nav>
+<main>
+  <div id="estado">Cargando productos...</div>
+  <div class="grilla" id="grilla"></div>
+</main>
+
+<div class="barra-final" id="barraFinal">
+  <span id="resumenBarra"></span>
+  <button id="verPedido">Hacer pedido</button>
+</div>
+
+<!-- Carrito y datos del cliente -->
+<div class="panel" id="panelPedido">
+  <div class="hoja">
+    <h2>Tu pedido</h2>
+    <div id="listaCarrito"></div>
+    <div class="total" id="totalPedido"></div>
+
+    <form id="formPedido">
+      <label>Nombre *<input name="nombre" required autocomplete="name"></label>
+      <label>Teléfono *<input name="telefono" required type="tel" autocomplete="tel"></label>
+      <label>Correo<input name="email" type="email" autocomplete="email"></label>
+      <label>Cómo lo querés recibir *
+        <select name="metodo" id="metodo" required>
+          <option value="retiro">Retiro en el local</option>
+          <option value="envio">Envío a domicilio</option>
+        </select>
+      </label>
+      <label id="labelDireccion" style="display:none">Dirección de entrega *
+        <input name="direccion" autocomplete="street-address">
+      </label>
+      <label>Notas (opcional)<textarea name="notas" rows="2"></textarea></label>
+      <label style="display:flex;gap:8px;align-items:flex-start">
+        <input type="checkbox" name="acepto" required style="width:auto;margin-top:3px">
+        <span>Acepto que guarden mis datos para coordinar mi pedido.</span>
+      </label>
+      <button class="enviar" id="enviarPedido" type="submit">Confirmar pedido</button>
+      <div class="aviso" id="avisoPedido"></div>
+    </form>
+    <button class="cerrar" id="cerrarPedido">Seguir comprando</button>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = 'https://fucmrnjtbkerwowlyhdo.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_174Om5y5hMnfamfl3suE3Q_-myc-9aE';
+const cabeceras = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' };
+
+let productos = [];
+let carrito = {};   // id -> cantidad
+let categoriaActiva = 'todas';
+
+const nombreCategoria = {
+  crepes: 'Crepes', flosh: 'Flosh crepel', berlinesas: 'Berlinesas', sandwiches: 'Sándwiches',
+  ensaladas: 'Ensaladas', pizzas: 'Pizzas', turron: 'Turrón y bombones', cigarrillos: 'Cigarrillos',
+  bebidas: 'Bebidas', almacen: 'Almacén', higiene: 'Higiene', otros: 'Otros'
+};
+
+const formatoPesos = n => '$' + Number(n).toLocaleString('es-AR');
+
+async function cargarProductos() {
+  const url = SUPABASE_URL + '/rest/v1/bm_productos?select=id,nombre,precio_venta,categoria,descripcion,imagen_url,orden&en_web=eq.true&disponible_web=eq.true&precio_venta=not.is.null&order=orden';
+  const r = await fetch(url, { headers: cabeceras });
+  if (!r.ok) throw new Error('No se pudo cargar el catálogo');
+  productos = await r.json();
+  document.getElementById('estado').style.display = 'none';
+  pintarCategorias();
+  pintarProductos();
+}
+
+function pintarCategorias() {
+  const cats = [...new Set(productos.map(p => p.categoria || 'otros'))];
+  const nav = document.getElementById('categorias');
+  nav.innerHTML = '';
+  ['todas', ...cats].forEach(c => {
+    const b = document.createElement('button');
+    b.textContent = c === 'todas' ? 'Todo' : (nombreCategoria[c] || c);
+    b.className = c === categoriaActiva ? 'activa' : '';
+    b.onclick = () => { categoriaActiva = c; pintarCategorias(); pintarProductos(); };
+    nav.appendChild(b);
+  });
+}
+
+function pintarProductos() {
+  const grilla = document.getElementById('grilla');
+  grilla.innerHTML = '';
+  productos
+    .filter(p => categoriaActiva === 'todas' || (p.categoria || 'otros') === categoriaActiva)
+    .forEach(p => {
+      const card = document.createElement('div');
+      card.className = 'producto';
+      card.innerHTML = `
+        ${p.imagen_url ? `<img src="${p.imagen_url}" alt="">` : '<img alt="" style="display:none">'}
+        <div class="info">
+          <div class="nombre"></div>
+          <div class="precio">${formatoPesos(p.precio_venta)}</div>
+          <button type="button">Agregar</button>
+        </div>`;
+      card.querySelector('.nombre').textContent = p.nombre;
+      card.querySelector('button').onclick = () => agregar(p.id);
+      grilla.appendChild(card);
+    });
+}
+
+function agregar(id) { carrito[id] = (carrito[id] || 0) + 1; actualizarCarrito(); }
+function cambiar(id, delta) {
+  carrito[id] = (carrito[id] || 0) + delta;
+  if (carrito[id] <= 0) delete carrito[id];
+  actualizarCarrito();
+  pintarListaCarrito();
+}
+
+function totalCarrito() {
+  return Object.entries(carrito).reduce((s, [id, c]) => {
+    const p = productos.find(x => String(x.id) === String(id));
+    return s + (p ? p.precio_venta * c : 0);
+  }, 0);
+}
+function cantidadItems() { return Object.values(carrito).reduce((a, b) => a + b, 0); }
+
+function actualizarCarrito() {
+  const n = cantidadItems();
+  document.getElementById('carritoBtn').textContent = `Carrito (${n})`;
+  const barra = document.getElementById('barraFinal');
+  barra.classList.toggle('visible', n > 0);
+  document.getElementById('resumenBarra').textContent = `${n} producto(s) · ${formatoPesos(totalCarrito())}`;
+}
+
+function pintarListaCarrito() {
+  const lista = document.getElementById('listaCarrito');
+  lista.innerHTML = '';
+  Object.entries(carrito).forEach(([id, c]) => {
+    const p = productos.find(x => String(x.id) === String(id));
+    if (!p) return;
+    const fila = document.createElement('div');
+    fila.className = 'fila';
+    fila.innerHTML = `<div></div><div class="cant"><button type="button">−</button><span>${c}</span><button type="button">+</button></div>`;
+    fila.firstChild.innerHTML = `<div>${p.nombre}</div><small>${formatoPesos(p.precio_venta)} c/u</small>`;
+    const [menos, mas] = fila.querySelectorAll('button');
+    menos.onclick = () => cambiar(id, -1);
+    mas.onclick = () => cambiar(id, 1);
+    lista.appendChild(fila);
+  });
+  document.getElementById('totalPedido').textContent = 'Total: ' + formatoPesos(totalCarrito());
+}
+
+document.getElementById('carritoBtn').onclick = abrirPedido;
+document.getElementById('verPedido').onclick = abrirPedido;
+function abrirPedido() {
+  if (cantidadItems() === 0) return;
+  pintarListaCarrito();
+  document.getElementById('panelPedido').classList.add('visible');
+}
+document.getElementById('cerrarPedido').onclick = () => document.getElementById('panelPedido').classList.remove('visible');
+
+const metodo = document.getElementById('metodo');
+metodo.onchange = () => {
+  const envio = metodo.value === 'envio';
+  document.getElementById('labelDireccion').style.display = envio ? 'block' : 'none';
+  const dir = document.querySelector('[name=direccion]');
+  dir.required = envio;
+};
+
+document.getElementById('formPedido').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const aviso = document.getElementById('avisoPedido');
+  const boton = document.getElementById('enviarPedido');
+  if (cantidadItems() === 0) { aviso.className = 'aviso error'; aviso.textContent = 'Tu carrito está vacío.'; return; }
+
+  const items = Object.entries(carrito).map(([id, c]) => {
+    const p = productos.find(x => String(x.id) === String(id));
+    return { id: p.id, nombre: p.nombre, cantidad: c, precio_unitario: p.precio_venta, subtotal: p.precio_venta * c };
+  });
+
+  const pedido = {
+    cliente_nombre: f.nombre.value.trim(),
+    cliente_telefono: f.telefono.value.trim(),
+    cliente_email: f.email.value.trim() || null,
+    direccion: f.metodo.value === 'envio' ? f.direccion.value.trim() : null,
+    metodo_entrega: f.metodo.value,
+    notas: f.notas.value.trim() || null,
+    items,
+    total: totalCarrito(),
+    estado: 'pendiente'
+  };
+
+  boton.disabled = true;
+  aviso.className = 'aviso'; aviso.textContent = 'Enviando...';
+  try {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/pedidos_v2', {
+      method: 'POST',
+      headers: { ...cabeceras, Prefer: 'return=minimal' },
+      body: JSON.stringify(pedido)
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    carrito = {};
+    actualizarCarrito();
+    f.reset();
+    metodo.onchange();
+    aviso.className = 'aviso ok';
+    aviso.textContent = '¡Pedido recibido! Te avisamos por WhatsApp para coordinar.';
+  } catch (err) {
+    aviso.className = 'aviso error';
+    aviso.textContent = 'No pudimos enviar el pedido. Probá de nuevo o escribinos por WhatsApp.';
+  } finally {
+    boton.disabled = false;
+  }
+};
+
+cargarProductos().catch(() => {
+  document.getElementById('estado').textContent = 'No pudimos cargar el catálogo. Probá de nuevo en un rato.';
+});
+</script>
+</body>
 </html>
