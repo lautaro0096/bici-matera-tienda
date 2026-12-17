@@ -73,17 +73,13 @@
       <label>Cómo lo querés recibir *
         <select name="metodo" id="metodo" required>
           <option value="retiro">Retiro en el local</option>
-          <option value="envio">Envío a domicilio</option>
+          <option value="envio">Envío a domicilio (lo coordinamos por WhatsApp)</option>
         </select>
       </label>
       <label id="labelDireccion" style="display:none">Dirección de entrega *
         <input name="direccion" autocomplete="street-address">
       </label>
       <label>Notas (opcional)<textarea name="notas" rows="2"></textarea></label>
-      <label style="display:flex;gap:8px;align-items:flex-start">
-        <input type="checkbox" name="acepto" required style="width:auto;margin-top:3px">
-        <span>Acepto que guarden mis datos para coordinar mi pedido.</span>
-      </label>
       <button class="enviar" id="enviarPedido" type="submit">Confirmar pedido</button>
       <div class="aviso" id="avisoPedido"></div>
     </form>
@@ -91,14 +87,58 @@
   </div>
 </div>
 
+<!-- Aviso de uso de datos: se acepta una sola vez -->
+<div class="panel" id="panelAviso" style="z-index:20">
+  <div class="hoja">
+    <h2>Antes de seguir</h2>
+    <p style="font-size:14px">Para tomar tu pedido usamos tu nombre, teléfono y dirección, y guardamos en este teléfono tu carrito y quién te recomendó.</p>
+    <p style="font-size:11px;color:#777">Los datos los usa La Bicimatera para preparar y entregar pedidos y para reconocer a quien te trajo. Podés pedirnos por WhatsApp verlos, corregirlos o borrarlos.</p>
+    <button class="enviar" type="button" id="aceptarAviso">Leí y entendí, continuar</button>
+  </div>
+</div>
+
+<p style="text-align:center;padding-bottom:90px;font-size:12px"><a href="./panel.html" style="color:#999">Acceso del equipo</a></p>
+
 <script>
 const SUPABASE_URL = 'https://fucmrnjtbkerwowlyhdo.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_174Om5y5hMnfamfl3suE3Q_-myc-9aE';
 const cabeceras = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' };
 
 let productos = [];
-let carrito = {};   // id -> cantidad
+// Lo que se guarda en el teléfono (si el navegador no deja, la tienda funciona igual)
+function leer(clave, porDefecto) { try { return JSON.parse(localStorage.getItem(clave)) ?? porDefecto; } catch { return porDefecto; } }
+function guardar(clave, valor) { try { localStorage.setItem(clave, JSON.stringify(valor)); } catch {} }
+
+let carrito = leer('bici_matera_carrito', {});   // id -> cantidad
 let categoriaActiva = 'todas';
+
+// ---------- Link de vendedor (?ref=codigo): gana el primero y dura 30 días ----------
+const DIAS_REF = 30;
+function refGuardado() {
+  const r = leer('bici_matera_ref', null);
+  return r && Date.now() - r.desde <= DIAS_REF * 86400000 ? r.codigo : null;
+}
+const codigoLink = (new URLSearchParams(location.search).get('ref') || '').trim().toLowerCase();
+if (/^[a-z0-9]{2,30}$/.test(codigoLink) && !refGuardado()) guardar('bici_matera_ref', { codigo: codigoLink, desde: Date.now() });
+
+function contarVisita() {
+  const codigo = refGuardado();
+  if (!codigo) return;
+  try {
+    let id = localStorage.getItem('bici_matera_visitante');
+    if (!id) { id = crypto.randomUUID(); localStorage.setItem('bici_matera_visitante', id); }
+    fetch(SUPABASE_URL + '/rest/v1/rpc/bm_web_ref_visita', { method: 'POST', headers: cabeceras, body: JSON.stringify({ p_codigo: codigo, p_visitante: id }) }).catch(() => {});
+  } catch {}
+}
+
+// El 1 de localStorage es el mismo que usa el panel del equipo
+if (localStorage.getItem('bici_matera_aviso_ok') === '1') contarVisita();
+else document.getElementById('panelAviso').classList.add('visible');
+document.getElementById('aceptarAviso').onclick = () => {
+  try { localStorage.setItem('bici_matera_aviso_ok', '1'); } catch {}
+  document.getElementById('panelAviso').classList.remove('visible');
+  contarVisita();
+};
 
 const nombreCategoria = {
   crepes: 'Crepes', flosh: 'Flosh crepel', berlinesas: 'Berlinesas', sandwiches: 'Sándwiches',
@@ -116,6 +156,9 @@ async function cargarProductos() {
   document.getElementById('estado').style.display = 'none';
   pintarCategorias();
   pintarProductos();
+  // Carrito recuperado: se descartan productos que ya no están a la venta
+  Object.keys(carrito).forEach(id => { if (!productos.some(p => String(p.id) === id)) delete carrito[id]; });
+  actualizarCarrito();
 }
 
 function pintarCategorias() {
@@ -169,6 +212,7 @@ function totalCarrito() {
 function cantidadItems() { return Object.values(carrito).reduce((a, b) => a + b, 0); }
 
 function actualizarCarrito() {
+  guardar('bici_matera_carrito', carrito);
   const n = cantidadItems();
   document.getElementById('carritoBtn').textContent = `Carrito (${n})`;
   const barra = document.getElementById('barraFinal');
@@ -220,36 +264,44 @@ document.getElementById('formPedido').onsubmit = async (e) => {
 
   const items = Object.entries(carrito).map(([id, c]) => {
     const p = productos.find(x => String(x.id) === String(id));
-    return { id: p.id, nombre: p.nombre, cantidad: c, precio_unitario: p.precio_venta, subtotal: p.precio_venta * c };
+    return { productId: p.id, title: p.nombre, quantity: c, unitPrice: Number(p.precio_venta), fromBike: false };
   });
 
+  const total = totalCarrito();
+  const correo = f.email.value.trim();
   const pedido = {
     cliente_nombre: f.nombre.value.trim(),
     cliente_telefono: f.telefono.value.trim(),
-    cliente_email: f.email.value.trim() || null,
-    direccion: f.metodo.value === 'envio' ? f.direccion.value.trim() : null,
-    metodo_entrega: f.metodo.value,
-    notas: f.notas.value.trim() || null,
+    direccion: f.metodo.value === 'envio' ? f.direccion.value.trim() : 'Retiro en el local',
+    metodo_envio: f.metodo.value === 'envio' ? 'bici' : 'retiro',
+    notas: [f.notas.value.trim(), correo && 'Correo: ' + correo].filter(Boolean).join(' · '),
     items,
-    total: totalCarrito(),
-    estado: 'pendiente'
+    subtotal: total,
+    envio: 0,
+    total,
+    ref: refGuardado()
   };
 
   boton.disabled = true;
   aviso.className = 'aviso'; aviso.textContent = 'Enviando...';
   try {
-    const r = await fetch(SUPABASE_URL + '/rest/v1/pedidos_v2', {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/bm_web_pedido_crear', {
       method: 'POST',
-      headers: { ...cabeceras, Prefer: 'return=minimal' },
-      body: JSON.stringify(pedido)
+      headers: cabeceras,
+      body: JSON.stringify({ p: pedido })
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
+    const res = await r.json();
+    if (!res || !res.ok) throw new Error('No se guardó');
+    guardar('bici_matera_datos', { nombre: pedido.cliente_nombre, telefono: pedido.cliente_telefono, email: correo, direccion: f.direccion.value.trim() });
     carrito = {};
     actualizarCarrito();
+    pintarListaCarrito();
     f.reset();
+    recordarDatos();
     metodo.onchange();
     aviso.className = 'aviso ok';
-    aviso.textContent = '¡Pedido recibido! Te avisamos por WhatsApp para coordinar.';
+    aviso.textContent = `¡Pedido #${res.numero} recibido! Ya le llegó a la cocina.`;
   } catch (err) {
     aviso.className = 'aviso error';
     aviso.textContent = 'No pudimos enviar el pedido. Probá de nuevo o escribinos por WhatsApp.';
@@ -257,6 +309,14 @@ document.getElementById('formPedido').onsubmit = async (e) => {
     boton.disabled = false;
   }
 };
+
+// El cliente no vuelve a escribir sus datos
+function recordarDatos() {
+  const d = leer('bici_matera_datos', {});
+  const f = document.getElementById('formPedido');
+  ['nombre', 'telefono', 'email', 'direccion'].forEach(k => { if (d[k]) f.elements[k].value = d[k]; });
+}
+recordarDatos();
 
 cargarProductos().catch(() => {
   document.getElementById('estado').textContent = 'No pudimos cargar el catálogo. Probá de nuevo en un rato.';
