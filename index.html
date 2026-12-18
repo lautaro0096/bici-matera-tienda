@@ -162,6 +162,12 @@ function guardarRef() {
   if (/^[a-z0-9]{2,30}$/.test(codigoLink) && !refGuardado()) guardar('bici_matera_ref', { codigo: codigoLink, desde: Date.now() });
 }
 
+// Nombre que se ve en la comanda de WhatsApp; un código nuevo sale con su inicial en mayúscula
+function nombreVendedor(codigo) {
+  if (!codigo) return 'sin vendedor (entró directo)';
+  return codigo.charAt(0).toUpperCase() + codigo.slice(1);
+}
+
 function contarVisita() {
   const codigo = refGuardado();
   if (!codigo) return;
@@ -405,7 +411,9 @@ document.getElementById('formPedido').onsubmit = async (e) => {
       '',
       `Total: ${formatoPesos(total)}`,
       envio ? `Envío a: ${pedido.direccion}` : 'Retiro en el local',
-      pedido.notas ? `Nota: ${pedido.notas}` : null
+      pedido.notas ? `Nota: ${pedido.notas}` : null,
+      '',
+      `Vendedor: ${nombreVendedor(pedido.ref)}`
     ].filter(x => x !== null).join('\n'));
     wa.hidden = false;
     wa.scrollIntoView({ block: 'nearest' });
