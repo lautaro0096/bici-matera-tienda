@@ -42,12 +42,44 @@
   .aviso { margin-top: 10px; font-size: 14px; }
   .aviso.error { color: #b00020; }
   .aviso.ok { color: #1e7b34; }
+  :root { --marron: #7a3f14; --oscuro: #4a250d; --crema: #fbf6ee; --borde: #ead9c2; --ambar: #f2a71b; }
+  body { background: var(--crema); color: #2d1d12; }
+  header { background: linear-gradient(135deg, var(--oscuro), var(--marron)); box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+  header h1 { font-size: 21px; }
+  #carritoBtn { background: var(--ambar); color: var(--oscuro); padding: 10px 16px; font-size: 15px; }
+  nav { background: var(--crema); border-bottom: 1px solid var(--borde); position: sticky; top: 63px; z-index: 4; }
+  nav button { padding: 9px 16px; font-weight: 600; border-color: var(--borde); }
+  nav button.activa { background: var(--marron); }
+  .producto { border-radius: 18px; border: 2px solid transparent; box-shadow: 0 2px 10px rgba(74,37,13,.10); }
+  .producto.elegido { border-color: var(--ambar); }
+  .producto img, .sinfoto { width: 100%; height: 132px; object-fit: cover; }
+  .sinfoto { display: flex; align-items: center; justify-content: center; font-size: 48px; background: linear-gradient(135deg, #ffe9bd, #fff6e3); }
+  .producto .precio { font-size: 18px; }
+  .producto .info > button { border-radius: 12px; padding: 11px; font-weight: 700; font-size: 15px; }
+  .paso { margin-top: auto; display: flex; align-items: center; justify-content: space-between; background: #fff4dc; border-radius: 12px; padding: 4px; }
+  .producto .paso button, .cant button { margin: 0; width: 36px; height: 36px; padding: 0; border-radius: 10px; border: 0; background: var(--marron); color: #fff; font-size: 20px; cursor: pointer; }
+  .paso span, .cant span { font-weight: 700; font-size: 16px; min-width: 22px; text-align: center; }
+  .barra-final { background: transparent; border: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .barra-final button { width: 100%; max-width: 520px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; background: var(--oscuro); border: 2px solid var(--ambar); border-radius: 16px; padding: 15px 18px; font-size: 16px; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+  .hoja { border-radius: 22px 22px 0 0; background: var(--crema); }
+  .hoja h2 { font-size: 21px; }
+  .fila { background: #fff; border: 1px solid var(--borde); border-radius: 14px; padding: 10px; margin-bottom: 8px; }
+  .fila .detalle { flex: 1; min-width: 0; }
+  .fila .detalle div { font-weight: 600; font-size: 14px; }
+  .fila .subtotal { font-weight: 700; color: var(--marron); min-width: 68px; text-align: right; }
+  .opciones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+  .opciones label { margin: 0; border: 2px solid var(--borde); border-radius: 14px; background: #fff; padding: 12px; text-align: center; font-size: 14px; font-weight: 600; color: var(--oscuro); cursor: pointer; }
+  .opciones input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .opciones label:has(input:checked) { border-color: var(--marron); background: #fff0d0; }
+  .opciones label:has(input:focus-visible) { outline: 2px solid var(--ambar); }
+  .total { display: flex; justify-content: space-between; border-top: 2px dashed var(--borde); padding-top: 12px; font-size: 20px; }
+  .enviar { border-radius: 14px; background: var(--marron); }
 </style>
 </head>
 <body>
 <header>
   <h1>La Bicimatera</h1>
-  <button id="carritoBtn">Carrito (0)</button>
+  <button id="carritoBtn">&#128722; 0</button>
 </header>
 <nav id="categorias"></nav>
 <main>
@@ -56,8 +88,7 @@
 </main>
 
 <div class="barra-final" id="barraFinal">
-  <span id="resumenBarra"></span>
-  <button id="verPedido">Hacer pedido</button>
+  <button id="verPedido" type="button"><span id="resumenBarra"></span><span>Ver mi pedido &rarr;</span></button>
 </div>
 
 <!-- Carrito y datos del cliente -->
@@ -71,13 +102,12 @@
       <label>Nombre *<input name="nombre" required autocomplete="given-name"></label>
       <label>Apellido *<input name="apellido" required autocomplete="family-name"></label>
       <label>Teléfono *<input name="telefono" required type="tel" autocomplete="tel"></label>
-      <label>Cómo lo querés recibir *
-        <select name="metodo" id="metodo" required>
-          <option value="retiro">Retiro en el local</option>
-          <option value="envio">Envío a domicilio (lo coordinamos por WhatsApp)</option>
-        </select>
-      </label>
-      <div id="bloqueUbicacion" style="display:none;margin-top:10px">
+      <label>Cómo lo querés recibir *</label>
+      <div class="opciones">
+        <label><input type="radio" name="metodo" value="retiro" checked>&#127968; Retiro en el local</label>
+        <label><input type="radio" name="metodo" value="envio">&#128690; Envío a domicilio</label>
+      </div>
+      <div class="aviso" id="avisoEnvio" style="display:none">El envío lo coordinamos por WhatsApp.</div>      <div id="bloqueUbicacion" style="display:none;margin-top:10px">
         <button type="button" class="ubicar" id="usarUbicacion">📍 Usar mi ubicación actual</button>
         <div class="aviso" id="avisoUbicacion"></div>
       </div>
@@ -155,6 +185,7 @@ const nombreCategoria = {
   bebidas: 'Bebidas', almacen: 'Almacén', higiene: 'Higiene', otros: 'Otros'
 };
 
+const icono = { crepes: '🥞', flosh: '🥐', berlinesas: '🍩', sandwiches: '🥪', ensaladas: '🍓', pizzas: '🍕', turron: '🍬', cigarrillos: '🚬', bebidas: '🥤', almacen: '🛒', higiene: '🧼', otros: '🧺' };
 const formatoPesos = n => '$' + Number(n).toLocaleString('es-AR');
 
 async function cargarProductos() {
@@ -191,27 +222,50 @@ function pintarProductos() {
     .forEach(p => {
       const card = document.createElement('div');
       card.className = 'producto';
+      card.dataset.id = p.id;
       card.innerHTML = `
-        ${p.imagen_url ? `<img src="${p.imagen_url}" alt="">` : '<img alt="" style="display:none">'}
+        ${p.imagen_url ? `<img src="${p.imagen_url}" alt="">` : `<div class="sinfoto" aria-hidden="true">${icono[p.categoria] || icono.otros}</div>`}
         <div class="info">
           <div class="nombre"></div>
           <div class="precio">${formatoPesos(p.precio_venta)}</div>
-          <button type="button">Agregar</button>
         </div>`;
       card.querySelector('.nombre').textContent = p.nombre;
-      card.querySelector('button').onclick = () => agregar(p.id);
       grilla.appendChild(card);
+      pintarControl(card);
     });
 }
 
-function agregar(id) { carrito[id] = (carrito[id] || 0) + 1; actualizarCarrito(); }
+// Botón "Agregar" o contador − n + según lo que ya está en el carrito
+function pintarControl(card) {
+  const id = card.dataset.id;
+  const c = carrito[id] || 0;
+  const info = card.querySelector('.info');
+  info.querySelector('.control')?.remove();
+  card.classList.toggle('elegido', c > 0);
+  let control;
+  if (c === 0) {
+    control = document.createElement('button');
+    control.type = 'button';
+    control.textContent = 'Agregar';
+    control.className = 'control';
+    control.onclick = () => cambiar(id, 1);
+  } else {
+    control = document.createElement('div');
+    control.className = 'control paso';
+    control.innerHTML = `<button type="button" aria-label="Quitar uno">−</button><span>${c}</span><button type="button" aria-label="Sumar uno">+</button>`;
+    const [menos, mas] = control.querySelectorAll('button');
+    menos.onclick = () => cambiar(id, -1);
+    mas.onclick = () => cambiar(id, 1);
+  }
+  info.appendChild(control);
+}
+
 function cambiar(id, delta) {
   carrito[id] = (carrito[id] || 0) + delta;
   if (carrito[id] <= 0) delete carrito[id];
   actualizarCarrito();
   pintarListaCarrito();
 }
-
 function totalCarrito() {
   return Object.entries(carrito).reduce((s, [id, c]) => {
     const p = productos.find(x => String(x.id) === String(id));
@@ -223,10 +277,11 @@ function cantidadItems() { return Object.values(carrito).reduce((a, b) => a + b,
 function actualizarCarrito() {
   guardar('bici_matera_carrito', carrito);
   const n = cantidadItems();
-  document.getElementById('carritoBtn').textContent = `Carrito (${n})`;
+  document.getElementById('carritoBtn').textContent = `🛒 ${n}`;
+  document.querySelectorAll('.producto').forEach(pintarControl);
   const barra = document.getElementById('barraFinal');
   barra.classList.toggle('visible', n > 0);
-  document.getElementById('resumenBarra').textContent = `${n} producto(s) · ${formatoPesos(totalCarrito())}`;
+  document.getElementById('resumenBarra').textContent = `${n} ${n === 1 ? 'producto' : 'productos'} · ${formatoPesos(totalCarrito())}`;
 }
 
 function pintarListaCarrito() {
@@ -237,14 +292,15 @@ function pintarListaCarrito() {
     if (!p) return;
     const fila = document.createElement('div');
     fila.className = 'fila';
-    fila.innerHTML = `<div></div><div class="cant"><button type="button">−</button><span>${c}</span><button type="button">+</button></div>`;
-    fila.firstChild.innerHTML = `<div>${p.nombre}</div><small>${formatoPesos(p.precio_venta)} c/u</small>`;
+    fila.innerHTML = `<div class="detalle"><div></div><small>${formatoPesos(p.precio_venta)} c/u</small></div><div class="cant"><button type="button" aria-label="Quitar uno">−</button><span>${c}</span><button type="button" aria-label="Sumar uno">+</button></div><span class="subtotal">${formatoPesos(p.precio_venta * c)}</span>`;
+    fila.querySelector('.detalle div').textContent = p.nombre;
     const [menos, mas] = fila.querySelectorAll('button');
     menos.onclick = () => cambiar(id, -1);
     mas.onclick = () => cambiar(id, 1);
     lista.appendChild(fila);
   });
-  document.getElementById('totalPedido').textContent = 'Total: ' + formatoPesos(totalCarrito());
+  document.getElementById('totalPedido').innerHTML = `<span>Total</span><span>${formatoPesos(totalCarrito())}</span>`;
+  if (!lista.children.length) lista.textContent = 'Tu carrito está vacío.';
 }
 
 document.getElementById('carritoBtn').onclick = abrirPedido;
@@ -256,15 +312,17 @@ function abrirPedido() {
 }
 document.getElementById('cerrarPedido').onclick = () => document.getElementById('panelPedido').classList.remove('visible');
 
-const metodo = document.getElementById('metodo');
-metodo.onchange = () => {
-  const envio = metodo.value === 'envio';
+const radios = document.querySelectorAll('[name=metodo]');
+const metodo = { onchange: () => {
+  const envio = document.querySelector('[name=metodo]:checked').value === 'envio';
+  document.getElementById('avisoEnvio').style.display = envio ? 'block' : 'none';
   document.getElementById('labelDireccion').style.display = envio ? 'block' : 'none';
   document.getElementById('bloqueUbicacion').style.display = envio ? 'block' : 'none';
   // Con la ubicación compartida, la dirección escrita pasa a ser opcional
   document.querySelector('[name=direccion]').required = envio && !ubicacion;
   document.getElementById('textoDireccion').textContent = ubicacion ? 'Referencia o dirección (opcional)' : 'Dirección de entrega *';
-};
+} };
+radios.forEach(r => r.onchange = metodo.onchange);
 
 // ---------- Ubicación actual (solo si el cliente la pide) ----------
 let ubicacion = null;
