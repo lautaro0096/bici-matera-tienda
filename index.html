@@ -74,6 +74,8 @@
   .opciones label:has(input:focus-visible) { outline: 2px solid var(--ambar); }
   .total { display: flex; justify-content: space-between; border-top: 2px dashed var(--borde); padding-top: 12px; font-size: 20px; }
   .enviar { border-radius: 14px; background: var(--marron); }
+  .wa { display: block; margin: 8px 0; padding: 15px; border-radius: 14px; background: #1f9d55; color: #fff; font-weight: 700; font-size: 16px; text-align: center; text-decoration: none; }
+  .wa[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -118,6 +120,7 @@
       <button class="enviar" id="enviarPedido" type="submit">Confirmar pedido</button>
       <div class="aviso" id="avisoPedido"></div>
     </form>
+    <a class="wa" id="waPedido" target="_blank" rel="noopener" hidden>&#128172; Enviar mi pedido por WhatsApp</a>
     <button class="cerrar" id="cerrarPedido">Seguir comprando</button>
   </div>
 </div>
@@ -370,6 +373,7 @@ document.getElementById('formPedido').onsubmit = async (e) => {
     ref: refGuardado()
   };
 
+  document.getElementById('waPedido').hidden = true;
   boton.disabled = true;
   aviso.className = 'aviso'; aviso.textContent = 'Enviando...';
   try {
@@ -391,7 +395,20 @@ document.getElementById('formPedido').onsubmit = async (e) => {
     recordarDatos();
     metodo.onchange();
     aviso.className = 'aviso ok';
-    aviso.textContent = `¡Pedido #${res.numero} recibido! Ya le llegó a la cocina.`;
+    aviso.textContent = `¡Pedido #${res.numero} recibido! Tocá el botón verde para mandarlo por WhatsApp.`;
+    const wa = document.getElementById('waPedido');
+    wa.href = 'https://wa.me/5492923578488?text=' + encodeURIComponent([
+      `Hola! Mi pedido #${res.numero}`,
+      `${pedido.cliente_nombre} - ${pedido.cliente_telefono}`,
+      '',
+      ...items.map(i => `• ${i.quantity} x ${i.title}`),
+      '',
+      `Total: ${formatoPesos(total)}`,
+      envio ? `Envío a: ${pedido.direccion}` : 'Retiro en el local',
+      pedido.notas ? `Nota: ${pedido.notas}` : null
+    ].filter(x => x !== null).join('\n'));
+    wa.hidden = false;
+    wa.scrollIntoView({ block: 'nearest' });
   } catch (err) {
     aviso.className = 'aviso error';
     aviso.textContent = 'No pudimos enviar el pedido. Probá de nuevo o escribinos por WhatsApp.';
