@@ -233,12 +233,13 @@ function pintarProductos() {
       card.className = 'producto';
       card.dataset.id = p.id;
       card.innerHTML = `
-        ${p.imagen_url ? `<img src="${p.imagen_url}" alt="">` : `<div class="sinfoto" aria-hidden="true">${icono[p.categoria] || icono.otros}</div>`}
+        ${p.imagen_url ? `<img alt="">` : `<div class="sinfoto" aria-hidden="true">${icono[p.categoria] || icono.otros}</div>`}
         <div class="info">
           <div class="nombre"></div>
           <div class="precio">${formatoPesos(p.precio_venta)}</div>
         </div>`;
       card.querySelector('.nombre').textContent = p.nombre;
+      if (p.imagen_url && /^https:\/\//.test(p.imagen_url)) card.querySelector('img').src = p.imagen_url;
       grilla.appendChild(card);
       pintarControl(card);
     });
@@ -390,6 +391,7 @@ document.getElementById('formPedido').onsubmit = async (e) => {
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const res = await r.json();
+    if (res && res.ok === false && res.error) { aviso.className = 'aviso error'; aviso.textContent = res.error + '. Recargá la página y armá el pedido de nuevo.'; return; }
     if (!res || !res.ok) throw new Error('No se guardó');
     guardar('bici_matera_datos', { nombre: f.nombre.value.trim(), apellido: f.apellido.value.trim(), telefono: pedido.cliente_telefono, direccion: f.direccion.value.trim() });
     carrito = {};
@@ -409,7 +411,7 @@ document.getElementById('formPedido').onsubmit = async (e) => {
       '',
       ...items.map(i => `• ${i.quantity} x ${i.title}`),
       '',
-      `Total: ${formatoPesos(total)}`,
+      `Total: ${formatoPesos(res.total ?? total)}`,
       envio ? `Envío a: ${pedido.direccion}` : 'Retiro en el local',
       pedido.notas ? `Nota: ${pedido.notas}` : null,
       '',
