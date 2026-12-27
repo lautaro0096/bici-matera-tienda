@@ -76,6 +76,10 @@
   .enviar { border-radius: 14px; background: var(--marron); }
   .wa { display: block; margin: 8px 0; padding: 15px; border-radius: 14px; background: #1f9d55; color: #fff; font-weight: 700; font-size: 16px; text-align: center; text-decoration: none; }
   .wa[hidden] { display: none; }
+  .enlacalle { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 700; color: #1f7a3a; background: #e7f6ec; border-radius: 8px; padding: 2px 6px; }
+  .seguimiento { margin: 10px 12px 0; background: #fff; border: 2px solid #c8641a; border-radius: 14px; padding: 12px; }
+  .seguimiento iframe { width: 100%; height: 220px; border: 0; border-radius: 10px; margin-top: 8px; }
+  .seguimiento .chico { color: #7a6a58; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -83,6 +87,7 @@
   <h1>La Bicimatera</h1>
   <button id="carritoBtn">&#128722; 0</button>
 </header>
+<div id="seguimiento" class="seguimiento" hidden></div>
 <nav id="categorias"></nav>
 <main>
   <div id="estado">Cargando productos...</div>
@@ -143,6 +148,52 @@ const SUPABASE_KEY = 'sb_publishable_174Om5y5hMnfamfl3suE3Q_-myc-9aE';
 const cabeceras = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' };
 
 let productos = [];
+// Lo que hay en las canastas de quienes están en la calle ahora (solo totales, sin nombres)
+let enLaCalle = {};
+async function cargarEnLaCalle() {
+  try {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/bm_web_en_la_calle', { method: 'POST', headers: cabeceras, body: '{}' });
+    const j = r.ok ? await r.json() : null;
+    const nuevo = (j && j.ok && j.productos) || {};
+    if (JSON.stringify(nuevo) !== JSON.stringify(enLaCalle)) { enLaCalle = nuevo; if (productos.length) pintarProductos(); }
+  } catch {}
+}
+// Seguimiento del pedido: estado y, mientras está en camino, el punto de quien lo lleva
+const TEXTO_ESTADO = {
+  esperando_vendedor: 'Le avisamos a alguien que está en la calle con lo que pediste.',
+  confirmado: 'Recibido. Lo estamos preparando.', preparado: 'Listo en la cocina.', listo_para_retirar: 'Listo para retirar.',
+  en_transito: 'En camino.', entregado: '¡Entregado! Gracias.', cancelado: 'El pedido se canceló.'
+};
+let seguimientoIv = 0;
+async function seguirPedido() {
+  const caja = document.getElementById('seguimiento');
+  const token = leer('bm_tienda_pedido_token', null);
+  if (!token || !/^[0-9a-f-]{36}$/.test(token)) { caja.hidden = true; return; }
+  try {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/bm_web_pedido_seguimiento', { method: 'POST', headers: cabeceras, body: JSON.stringify({ p_pedido_token: token }) });
+    const s = r.ok ? await r.json() : null;
+    if (!s || !s.numero) { caja.hidden = true; return; }
+    if (s.estado === 'entregado' || s.estado === 'cancelado') {
+      if (Date.now() - Date.parse(s.actualizado_en) > 2 * 3600e3) { localStorage.removeItem('bm_tienda_pedido_token'); caja.hidden = true; return; }
+    }
+    caja.hidden = false;
+    caja.innerHTML = '<b></b><div></div><div class="chico"></div>';
+    caja.querySelector('b').textContent = 'Tu pedido #' + s.numero;
+    caja.querySelector('div').textContent = (TEXTO_ESTADO[s.estado] || s.estado) + (s.lo_lleva ? ' Te lo lleva ' + s.lo_lleva + '.' : '');
+    const rp = s.repartidor;
+    if (rp && isFinite(rp.lat) && isFinite(rp.lng)) {
+      const min = Math.max(0, Math.round((Date.now() - Date.parse(rp.actualizado_en)) / 60000));
+      caja.querySelector('.chico').textContent = 'Ubicación de hace ' + (min ? min + ' min' : 'menos de un minuto');
+      const d = 0.004, b = [rp.lng - d, rp.lat - d * 0.8, rp.lng + d, rp.lat + d * 0.8].map(x => x.toFixed(5)).join(',');
+      const mapa = document.createElement('iframe');
+      mapa.title = 'Por dónde viene tu pedido';
+      mapa.loading = 'lazy';
+      mapa.src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + b + '&layer=mapnik&marker=' + rp.lat.toFixed(5) + ',' + rp.lng.toFixed(5);
+      caja.appendChild(mapa);
+    }
+  } catch {}
+}
+function empezarSeguimiento() { clearInterval(seguimientoIv); seguirPedido(); seguimientoIv = setInterval(seguirPedido, 20000); }
 // Lo que se guarda en el teléfono (si el navegador no deja, la tienda funciona igual)
 function leer(clave, porDefecto) { try { return JSON.parse(localStorage.getItem(clave)) ?? porDefecto; } catch { return porDefecto; } }
 function guardar(clave, valor) { try { localStorage.setItem(clave, JSON.stringify(valor)); } catch {} }
@@ -237,6 +288,7 @@ function pintarProductos() {
         <div class="info">
           <div class="nombre"></div>
           <div class="precio">${formatoPesos(p.precio_venta)}</div>
+          ${enLaCalle[p.id] ? `<div class="enlacalle">🛵 En la calle ahora</div>` : ''}
         </div>`;
       card.querySelector('.nombre').textContent = p.nombre;
       if (p.imagen_url && /^https:\/\//.test(p.imagen_url)) card.querySelector('img').src = p.imagen_url;
@@ -391,6 +443,7 @@ document.getElementById('formPedido').onsubmit = async (e) => {
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const res = await r.json();
+    if (res && res.ok && res.token) { guardar('bm_tienda_pedido_token', res.token); empezarSeguimiento(); }
     if (res && res.ok === false && res.error) { aviso.className = 'aviso error'; aviso.textContent = res.error + '. Recargá la página y armá el pedido de nuevo.'; return; }
     if (!res || !res.ok) throw new Error('No se guardó');
     guardar('bici_matera_datos', { nombre: f.nombre.value.trim(), apellido: f.apellido.value.trim(), telefono: pedido.cliente_telefono, direccion: f.direccion.value.trim() });
@@ -403,7 +456,9 @@ document.getElementById('formPedido').onsubmit = async (e) => {
     recordarDatos();
     metodo.onchange();
     aviso.className = 'aviso ok';
-    aviso.textContent = `¡Pedido #${res.numero} recibido! Tocá el botón verde para mandarlo por WhatsApp.`;
+    aviso.textContent = res.esperando_vendedor
+      ? `¡Pedido #${res.numero} recibido! Le avisamos a alguien que está en la calle; arriba de la tienda ves cómo va. Tocá el botón verde para mandarlo por WhatsApp.`
+      : `¡Pedido #${res.numero} recibido! Tocá el botón verde para mandarlo por WhatsApp.`;
     const wa = document.getElementById('waPedido');
     wa.href = 'https://wa.me/5492923578488?text=' + encodeURIComponent([
       `Hola! Mi pedido #${res.numero}`,
@@ -439,6 +494,9 @@ recordarDatos();
 cargarProductos().catch(() => {
   document.getElementById('estado').textContent = 'No pudimos cargar el catálogo. Probá de nuevo en un rato.';
 });
+cargarEnLaCalle();
+setInterval(cargarEnLaCalle, 60000);
+empezarSeguimiento();
 </script>
 </body>
 </html>
