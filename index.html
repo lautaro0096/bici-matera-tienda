@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>La Bicimatera - Pedidos</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #faf7f2; color: #222; }
@@ -80,6 +82,21 @@
   .seguimiento { margin: 10px 12px 0; background: #fff; border: 2px solid #c8641a; border-radius: 14px; padding: 12px; }
   .seguimiento iframe { width: 100%; height: 220px; border: 0; border-radius: 10px; margin-top: 8px; }
   .seguimiento .chico { color: #7a6a58; font-size: 13px; }
+  .donde { margin: 10px 12px 0; background: #fff; border: 2px solid var(--borde); border-radius: 14px; padding: 12px; }
+  .donde h2 { margin: 0 0 6px; font-size: 17px; color: var(--oscuro); }
+  .donde #dondeMapa { width: 100%; height: 260px; border-radius: 10px; margin-top: 8px; z-index: 0; }
+  .donde .canasta { margin-top: 10px; background: #fff4dc; border: 1px solid var(--borde); border-radius: 12px; padding: 10px; }
+  .donde .canasta b { color: var(--oscuro); }
+  .donde .canasta ul { margin: 6px 0 8px; padding-left: 18px; }
+  .donde .canasta button { width: 100%; background: var(--marron); color: #fff; border: 0; border-radius: 10px; padding: 12px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .bannervend { margin: 8px 12px 0; background: #e8f5e0; border: 1px solid #9bc784; border-radius: 12px; padding: 8px 12px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .bannervend button { background: #fff; border: 1px solid #9bc784; border-radius: 14px; padding: 4px 10px; cursor: pointer; }
+  .producto.nolleva { opacity: .45; }
+  .producto .nolleva-txt { color: #a05a2c; font-size: 12px; }
+  .donde .chico { color: #7a6a58; font-size: 13px; }
+  .donde .quienes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .donde .quienes button { border: 1px solid var(--borde); background: #fff4dc; color: var(--oscuro); border-radius: 18px; padding: 6px 12px; font-weight: 600; cursor: pointer; }
+  .donde .quienes button.activa { background: var(--marron); color: #fff; }
 </style>
 </head>
 <body>
@@ -88,6 +105,8 @@
   <button id="carritoBtn">&#128722; 0</button>
 </header>
 <div id="seguimiento" class="seguimiento" hidden></div>
+<section id="donde" class="donde"><h2>&#128690; D&oacute;nde estamos</h2><div id="dondeTexto" class="chico">Buscando qui&eacute;n est&aacute; en la calle...</div><div id="dondeQuienes" class="quienes"></div><div id="dondeMapa" role="img" aria-label="Mapa de Pig&uuml;&eacute;"></div><div id="dondeCanasta" class="canasta" hidden></div></section>
+<div id="bannerVend" class="bannervend" hidden></div>
 <nav id="categorias"></nav>
 <main>
   <div id="estado">Cargando productos...</div>
@@ -259,6 +278,7 @@ async function cargarProductos() {
   // Carrito recuperado: se descartan productos que ya no están a la venta
   Object.keys(carrito).forEach(id => { if (!productos.some(p => String(p.id) === id)) delete carrito[id]; });
   actualizarCarrito();
+  if (typeof pintarDonde === 'function' && vendedores.length) pintarDonde();
 }
 
 function pintarCategorias() {
@@ -311,6 +331,7 @@ function pintarControl(card) {
     control.textContent = 'Agregar';
     control.className = 'control';
     control.onclick = () => cambiar(id, 1);
+    if (vendPedido && stockDe(id) === 0) { control.disabled = true; control.textContent = 'No lo lleva ahora'; card.classList.add('nolleva'); }
   } else {
     control = document.createElement('div');
     control.className = 'control paso';
@@ -323,6 +344,7 @@ function pintarControl(card) {
 }
 
 function cambiar(id, delta) {
+  if (delta > 0 && (carrito[id] || 0) + delta > stockDe(id)) return;
   carrito[id] = (carrito[id] || 0) + delta;
   if (carrito[id] <= 0) delete carrito[id];
   actualizarCarrito();
@@ -429,7 +451,7 @@ document.getElementById('formPedido').onsubmit = async (e) => {
     subtotal: total,
     envio: 0,
     total,
-    ref: refGuardado()
+    ref: vendPedido || refGuardado()
   };
 
   document.getElementById('waPedido').hidden = true;
@@ -496,6 +518,94 @@ cargarProductos().catch(() => {
 });
 cargarEnLaCalle();
 setInterval(cargarEnLaCalle, 60000);
+
+// Dónde estamos: mapa de Pigüé con los vendedores (solo nombre de pila) y la canasta de cada uno
+const PIGUE = { lat: -37.6033, lng: -62.4067 };
+let vendedores = [], vendVer = null, vendPedido = null, mapaL = null, capaL = null, mapaCentrado = false, vendCentrado = null;
+function stockDe(id) {
+  if (!vendPedido) return Infinity;
+  const v = vendedores.find(x => x.ref === vendPedido);
+  return v && v.productos && v.productos[id] ? v.productos[id] : 0;
+}
+function nombreProducto(id) { const p = productos.find(x => String(x.id) === String(id)); return p ? p.nombre : id; }
+function hacePedidoA(ref) {
+  vendPedido = ref;
+  Object.keys(carrito).forEach(id => { const s = stockDe(id); if (s === 0) delete carrito[id]; else if (carrito[id] > s) carrito[id] = s; });
+  guardar('bici_matera_carrito', carrito);
+  pintarProductos(); actualizarCarrito(); pintarListaCarrito(); pintarBanner();
+  document.getElementById('grilla').scrollIntoView({ behavior: 'smooth' });
+}
+function pintarBanner() {
+  const b = document.getElementById('bannerVend');
+  const v = vendedores.find(x => x.ref === vendPedido);
+  if (!vendPedido || !v) { b.hidden = true; return; }
+  b.hidden = false; b.textContent = '';
+  const s = document.createElement('span'); s.textContent = 'Tu pedido te lo lleva ' + v.nombre + '. Solo ves lo que lleva en su canasta.';
+  const c = document.createElement('button'); c.type = 'button'; c.textContent = 'Cambiar';
+  c.onclick = () => { vendPedido = null; pintarProductos(); pintarBanner(); document.getElementById('donde').scrollIntoView({ behavior: 'smooth' }); };
+  b.appendChild(s); b.appendChild(c);
+}
+function pintarDonde() {
+  const texto = document.getElementById('dondeTexto'), quienes = document.getElementById('dondeQuienes'), caja = document.getElementById('dondeCanasta');
+  quienes.textContent = ''; caja.textContent = '';
+  if (vendPedido && !vendedores.some(v => v.ref === vendPedido)) { vendPedido = null; pintarProductos(); }
+  pintarBanner();
+  if (!vendedores.length) {
+    texto.textContent = 'Por ahora no hay vendedores en la calle con productos. Podés pedir igual desde acá.';
+    caja.hidden = true;
+  } else {
+    if (!vendVer || !vendedores.some(v => v.ref === vendVer)) vendVer = vendedores[0].ref;
+    const sel = vendedores.find(v => v.ref === vendVer);
+    texto.textContent = 'Tocá un vendedor (o su punto en el mapa) para ver qué lleva y pedirle a él.';
+    vendedores.forEach(v => {
+      const b = document.createElement('button'); b.textContent = (isFinite(v.lat) && v.lat !== null ? '📍 ' : '') + v.nombre;
+      if (v.ref === vendVer) b.className = 'activa';
+      b.onclick = () => { vendVer = v.ref; pintarDonde(); };
+      quienes.appendChild(b);
+    });
+    caja.hidden = false;
+    const t = document.createElement('b'); t.textContent = 'Canasta de ' + sel.nombre; caja.appendChild(t);
+    if (sel.lat !== null && isFinite(sel.lat)) {
+      const min = Math.max(0, Math.round((Date.now() - Date.parse(sel.actualizado_en)) / 60000));
+      const u = document.createElement('div'); u.className = 'chico'; u.textContent = 'Ubicación de hace ' + (min ? min + ' min' : 'menos de un minuto'); caja.appendChild(u);
+    } else {
+      const u = document.createElement('div'); u.className = 'chico'; u.textContent = 'No está compartiendo su ubicación, pero también te puede llevar el pedido.'; caja.appendChild(u);
+    }
+    const ul = document.createElement('ul');
+    Object.entries(sel.productos).forEach(([id, n]) => { const li = document.createElement('li'); li.textContent = nombreProducto(id) + ' · ' + n + (n === 1 ? ' unidad' : ' unidades'); ul.appendChild(li); });
+    caja.appendChild(ul);
+    const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Pedirle a ' + sel.nombre;
+    bt.onclick = () => hacePedidoA(sel.ref); caja.appendChild(bt);
+  }
+  // Mapa con un punto por cada vendedor que comparte ubicación
+  const el = document.getElementById('dondeMapa');
+  if (!window.L) { el.style.display = 'none'; return; }
+  if (!mapaL) { mapaL = L.map(el).setView([PIGUE.lat, PIGUE.lng], 14); L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(mapaL); capaL = L.layerGroup().addTo(mapaL); }
+  capaL.clearLayers();
+  const pts = [];
+  vendedores.forEach(v => {
+    if (v.lat === null || !isFinite(v.lat) || !isFinite(v.lng)) return;
+    pts.push([v.lat, v.lng]);
+    L.marker([v.lat, v.lng], { title: v.nombre }).addTo(capaL).bindTooltip(v.nombre, { permanent: v.ref === vendVer }).on('click', () => { vendVer = v.ref; pintarDonde(); });
+  });
+  if (vendCentrado !== vendVer || !mapaCentrado) {
+    const s = vendedores.find(v => v.ref === vendVer);
+    if (s && s.lat !== null && isFinite(s.lat)) mapaL.setView([s.lat, s.lng], 16);
+    else if (!mapaCentrado) mapaL.setView([PIGUE.lat, PIGUE.lng], 14);
+    vendCentrado = vendVer; mapaCentrado = true;
+  }
+  setTimeout(() => mapaL.invalidateSize(), 100);
+}
+async function cargarDonde() {
+  try {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/bm_web_vendedores_publicos', { method: 'POST', headers: cabeceras, body: '{}' });
+    if (!r.ok) return;
+    vendedores = await r.json();
+    pintarDonde();
+  } catch {}
+}
+cargarDonde();
+setInterval(cargarDonde, 30000);
 empezarSeguimiento();
 </script>
 </body>
